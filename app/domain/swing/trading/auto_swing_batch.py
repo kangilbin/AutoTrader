@@ -273,6 +273,11 @@ async def process_single_swing(
                 logger.warning(f"[{swing_id}] 스윙 엔티티 로드 실패")
                 return RESULT_SKIPPED
 
+            # 사이클 도중 꺼진 스윙(계좌 만료로 일괄 비활성화 등)은 판정·주문하지 않는다 — 목록은 사이클 시작 시점 것이다
+            if swing.USE_YN != 'Y':
+                logger.info(f"[{st_code}] 사이클 중 비활성화됨 → 건너뜀")
+                return RESULT_SKIPPED
+
             # 전략 선택
             strategy = TradingStrategyFactory.get_strategy(swing_type)
 
@@ -897,7 +902,8 @@ async def _execute_partial_sell(
 
     if not order_result.get("success"):
         logger.error(f"[{st_code}] 1차 익절 매도 실패: {order_result.get('reason')}")
-        if order_result.get("reason") != "호가 조회 실패":  # 주문 자체가 안 나간 경우는 대조 불필요
+        # 주문 자체가 안 나간 경우(호가 실패·계좌 만료)는 실보유 대조가 필요 없다 — 만료 계좌는 대조 조회도 거절된다
+        if order_result.get("reason") != "호가 조회 실패" and not order_result.get("account_expired"):
             return await _reconcile_after_sell_rejected(swing, redis_client, db, user_id, st_code, mrkt_code)
         return
 
@@ -942,7 +948,8 @@ async def _execute_full_sell(
 
     if not order_result.get("success"):
         logger.error(f"[{st_code}] 매도 실패: {order_result.get('reason')}")
-        if order_result.get("reason") != "호가 조회 실패":  # 주문 자체가 안 나간 경우는 대조 불필요
+        # 주문 자체가 안 나간 경우(호가 실패·계좌 만료)는 실보유 대조가 필요 없다 — 만료 계좌는 대조 조회도 거절된다
+        if order_result.get("reason") != "호가 조회 실패" and not order_result.get("account_expired"):
             return await _reconcile_after_sell_rejected(swing, redis_client, db, user_id, st_code, mrkt_code)
         return
 
@@ -1187,7 +1194,11 @@ async def _pool_buy(c: EntryCandidate, qty: int, redis_client, equity: float = N
             reasons=list(c.reasons), account_no=swing.ACCOUNT_NO, equity=equity,
         )
         if not order_result.get("success"):
-            logger.error(f"[{c.st_code}] 풀 매수 실패: {order_result.get('reason')}")
+            if order_result.get("account_expired"):
+                # 계좌의 스윙은 이미 모두 비활성화됐다 (account_expiry) — 에러가 아니라 정상 종료 경로
+                logger.warning(f"[{c.st_code}] 모의투자 만료 계좌 → 매수 중단")
+            else:
+                logger.error(f"[{c.st_code}] 풀 매수 실패: {order_result.get('reason')}")
             await db.rollback()
             return BuyOutcome(BUY_FAILED)
 

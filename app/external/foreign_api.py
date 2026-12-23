@@ -13,7 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.market_code import to_ovrs_excg_cd
 from app.core.order import Order, ModifyOrder, same_order_no
-from app.exceptions import ExternalServiceError
+from app.core.account_expiry import is_account_expired_message
+from app.exceptions import AccountExpiredError, ExternalServiceError
 from app.external.headers import kis_headers
 from app.external.kis_api import _get_user_auth, _quote_auth, is_simulation, kis_fetch
 
@@ -24,6 +25,14 @@ settings = get_settings()
 # ============================================================
 # 잔고 조회
 # ============================================================
+
+
+def _raise_if_account_expired(body: dict, access_data: dict, user_data: dict) -> None:
+    """모의투자 만료 응답이면 AccountExpiredError — 그 외 거절은 기존 처리를 그대로 둔다 (조용히 빈 값으로 흐르는 경로가 있다)"""
+    if (body.get("rt_cd") != "0" and access_data.get("simulation_yn") == "Y"
+            and is_account_expired_message(body.get("msg1"))):
+        raise AccountExpiredError(user_data.get("ACCOUNT_NO"))
+
 
 async def get_stock_balance(
     user_id: str, db: AsyncSession,
@@ -56,6 +65,7 @@ async def get_stock_balance(
     }
     response = await kis_fetch("GET", api_url, access_data, params=query, headers=headers)
     body = response["body"]
+    _raise_if_account_expired(body, access_data, user_data)
     header = response["header"]
     tr_cont = header.get("tr_cont")
 
@@ -137,6 +147,7 @@ async def get_present_balance(
     }
     response = await kis_fetch("GET", api_url, access_data, params=query, headers=headers)
     body = response["body"]
+    _raise_if_account_expired(body, access_data, user_data)
 
     output2 = body.get("output2") or []
     if isinstance(output2, dict):  # 단건이 dict로 오는 경우 대비

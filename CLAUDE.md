@@ -399,6 +399,13 @@ async def create_swing(
     `sma200`·`sma200_prev20`(**전략 캐시 로더 `get_cached_indicators` 의 통과 키**). 쿨다운은 체결 때만 풀린다(`_pool_buy`, `EntryCandidate.recovery`).
 
 - **상대 모멘텀 월간 리밸런싱** (`domain/momentum`, 2026-11-26, **모의 계좌 전용**): 시장별(KR/US) 고정 유니버스(`universe.json`)를 6-1 모멘텀
+- **모의투자 기간 만료** (`core/account_expiry.py`, `swing/trading/account_expiry.py`, 2026-12-23): 만료는 계좌의 속성이다. 모의 계좌 주문이 `모의투자 주문이 불가한 계좌` 로 거절되면
+  `deactivate_expired_account` 가 그 계좌의 활성 스윙을 **USE_YN='N' 만** 일괄 비활성화한다(HOLD_QTY·SIGNAL 보존, `SWING_TYPE='M'` 제외) + Redis `account_expired:{계좌}` 표식 + 푸시 1회.
+  같은 사이클의 남은 후보는 `process_single_swing`·`_pool_buy` 가 USE_YN 을 다시 읽어 건너뛴다. 실계좌(SIMULATION_YN='N')는 이 경로를 타지 않는다.
+  잔고 조회(`get_stock_balance` 국내·해외)는 만료면 `AccountExpiredError`(409 ACCOUNT_EXPIRED)를 올리고, `GET /swing/list` 는 스윙 목록 + `ACCOUNT_EXPIRED: true` 를 준다(보유·잔고는 0).
+  표식이 있으면 `PUT /swing/{id}/settings` 의 활성화(N→Y)를 같은 코드로 거부한다 — 표식은 목록 조회가 만료 해제까지 갱신한다.
+  **미확인**: 잔고 조회 쪽 만료 문구가 주문 쪽과 같은지는 실응답으로 못 봤다(다르면 목록은 502 + KIS 메시지로 나온다). 모멘텀 배치(M)는 처리하지 않았다.
+
   (종가(t−21봉) ÷ 종가(t−126봉) − 1)으로 순위 매겨 상위 10종목을 보유한다. 그 달 첫 실행이 계획을 만들고(전일까지 완성봉 기준 — 연구의 "월말 종가 판정, 다음 날 시가 체결"과 같은 의미),
   이탈 종목만 전량 매도 → 신규 편입을 총자산 9.5%씩 매수한다 (현금이 모자라면 목표의 50% 이상일 때 살 수 있는 만큼, 거래대금 한도는 수량 축소, 영구히 못 사는 종목은 차순위로 대체).
   **기본 꺼짐**(`MOMENTUM_ENABLED`), 켜도 `MOMENTUM_ACCOUNT_NOS` 의 `SIMULATION_YN='Y'` 계좌만 — 코드가 실계좌를 거부한다. 무손절·집중 보유라 백테스트 MDD 23~50%.

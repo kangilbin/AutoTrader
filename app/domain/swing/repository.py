@@ -175,6 +175,24 @@ class SwingRepository:
         await self.db.flush()
         return result.rowcount > 0
 
+    async def deactivate_by_account(self, account_no: str) -> int:
+        """계좌의 활성 스윙을 모두 비활성화 (flush만) — 모의투자 만료 등 계좌 단위 중단용
+
+        USE_YN 만 끈다. HOLD_QTY·SIGNAL·ENTRY_PRICE 는 그대로 둔다: 만료 계좌는 청산도 못 하므로
+        포지션 기록을 지우면 계좌가 다시 열렸을 때 실보유 대조가 기댈 기준이 사라진다.
+        SWING_TYPE='M'(상대 모멘텀)은 자체 배치가 관리하므로 건드리지 않는다.
+        Returns: 비활성화한 스윙 수
+        """
+        query = (
+            update(SwingTrade)
+            .filter(SwingTrade.ACCOUNT_NO == account_no, SwingTrade.USE_YN == 'Y', SwingTrade.SWING_TYPE != 'M')
+            .values(USE_YN='N', MOD_DT=datetime.now())
+            .execution_options(synchronize_session=False)
+        )
+        result = await self.db.execute(query)
+        await self.db.flush()
+        return result.rowcount
+
     async def find_holdings(self, account_no: str, overseas: bool) -> List[SwingTrade]:
         """계좌·시장에서 관리 중인(USE_YN='Y') 보유 스윙 (HOLD_QTY > 0) — 풀의 보유 종목 수·열린 리스크 계산용
 

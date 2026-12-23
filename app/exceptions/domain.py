@@ -123,3 +123,21 @@ class PermissionDeniedError(DomainError):
             status_code=403,
             detail=detail
         )
+
+
+class AccountExpiredError(DomainError):
+    """
+    모의투자 계좌 기간 만료
+
+    사용처: KIS 가 모의투자 만료 응답을 돌려준 계좌 조회·주문
+    HTTP: 409 Conflict (error_code=ACCOUNT_EXPIRED — 앱이 이 코드로 만료 표시를 한다)
+    """
+
+    def __init__(self, account_no: str, message: str = "모의투자 기간이 끝난 계좌입니다"):
+        super().__init__(
+            message,
+            error_code="ACCOUNT_EXPIRED",
+            status_code=409,
+            detail={"account_no": account_no}
+        )
+        self.account_no = account_no

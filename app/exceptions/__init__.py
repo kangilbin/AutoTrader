@@ -26,7 +26,8 @@ from app.exceptions.domain import (
     NotFoundError,
     DuplicateError,
     BusinessRuleError,
-    PermissionDeniedError
+    PermissionDeniedError,
+    AccountExpiredError
 )
 
 # 인프라 예외 (Repository, External API에서 사용)
@@ -58,6 +59,7 @@ __all__ = [
     "DuplicateError",
     "BusinessRuleError",
     "PermissionDeniedError",
+    "AccountExpiredError",
 
     # 인프라
     "InfrastructureError",

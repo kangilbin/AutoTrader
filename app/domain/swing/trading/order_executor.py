@@ -11,6 +11,7 @@ from typing import Dict, Any
 from app.core.market_code import is_overseas
 from app.core.order import Order, ModifyOrder
 from app.core.price import normalize_order_price, round_price, to_price
+from app.core.account_expiry import is_account_expired_message
 from app.exceptions import OrderOutcomeUnknownError
 from app.external import kis_api, foreign_api
 
@@ -347,6 +348,11 @@ class SwingOrderExecutor:
 
         if not (result and result.get("rt_cd") == "0"):
             error_msg = result.get("msg1", "주문 실패") if result else "응답 없음"
+            if is_account_expired_message(error_msg) and account_no and await kis_api.is_simulation(user_id, db, account_no):
+                # 만료는 계좌의 속성 — 이 계좌의 스윙을 모두 멈춘다 (에러가 아니라 경고 한 줄로 끝낸다)
+                from app.domain.swing.trading.account_expiry import deactivate_expired_account
+                await deactivate_expired_account(user_id, account_no, error_msg)
+                return {"success": False, "reason": error_msg, "account_expired": True}
             logger.error(f"[{st_code}] {label} 주문 실패: {error_msg}")
             return {"success": False, "reason": error_msg}
 

@@ -296,6 +296,21 @@ class SwingService:
             raise BusinessRuleError("보유 중이거나 진행 중인 사이클이 있으면 전략을 바꿀 수 없습니다. 청산이 끝난 뒤 바꿔주세요",
                                     rule="STRATEGY_CHANGE_WHILE_HOLDING")
 
+    @staticmethod
+    async def _reject_if_account_expired(account_no: str) -> None:
+        """만료가 확인된 모의 계좌의 스윙은 켤 수 없다 — 켜도 주문이 모두 거절되고 배치가 다시 끈다
+
+        표식은 주문 거절·목록 조회가 남긴다. Redis 를 읽지 못하면 막지 않는다 (배치가 다시 끈다).
+        """
+        try:
+            redis_client = await Redis.get_connection()
+            expired = await redis_client.exists(expired_key(account_no))
+        except Exception as e:
+            logger.warning(f"계좌 만료 표식 조회 실패 → 활성화 허용: {e}")
+            return
+        if expired:
+            raise AccountExpiredError(account_no, "모의투자 기간이 끝난 계좌의 스윙은 활성화할 수 없습니다")
+
     async def update_swing(self, swing_id: int, data: dict, user_id: str) -> dict:
         """스윙 수정 - 소유권 검증 포함
 
@@ -311,6 +326,8 @@ class SwingService:
 
             # 비활성 → 활성 전환 여부 (풀 켜기 + 데이터 적재 트리거 기준)
             is_activating = data.get("USE_YN") == "Y" and swing.USE_YN == "N"
+            if is_activating:
+                await self._reject_if_account_expired(swing.ACCOUNT_NO)
 
             data["MOD_DT"] = datetime.now()
             result = await self.repo.update(swing_id, data)
@@ -391,33 +408,40 @@ class SwingService:
                     return Decimal(0)
 
             cash_supported = True  # 모의투자(현금 소스 없음)면 False → CASH_ASSET 미지원
+            account_expired = False
             swing_list = await self.repo.find_all_by_account_no(account_no, mrkt_code)
-            if overseas:
-                # 해외: 보유 종목은 TTTS3012R(체결 즉시 반영), USD 현금은 체결기준현재잔고
-                holdings = await foreign_api.get_us_holdings(user_id, self.db, account_no=account_no)
-                margin = await foreign_api.get_present_balance(user_id, self.db, account_no=account_no)
-                buy_list = holdings["output1"]
+            try:
+                if overseas:
+                    # 해외: 보유 종목은 TTTS3012R(체결 즉시 반영), USD 현금은 체결기준현재잔고
+                    holdings = await foreign_api.get_us_holdings(user_id, self.db, account_no=account_no)
+                    margin = await foreign_api.get_present_balance(user_id, self.db, account_no=account_no)
+                    buy_list = holdings["output1"]
 
-                # 035에는 평가금액/손익이 없어 보유종목(TTTS3012R)을 합산해 summary용 output2를 구성
-                evlu_sum = sum((_to_decimal(i.get("evlu_amt")) for i in buy_list), Decimal(0))
-                pfls_sum = sum((_to_decimal(i.get("evlu_pfls_amt")) for i in buy_list), Decimal(0))
-                if margin is None:
-                    # 예수금 산출 불가(모의 환율 미수신 등) → 총평가는 보유종목만, CASH_ASSET 미지원
-                    cash_amt = Decimal(0)
-                    cash_supported = False
-                    dnca_display = "0"
+                    # 035에는 평가금액/손익이 없어 보유종목(TTTS3012R)을 합산해 summary용 output2를 구성
+                    evlu_sum = sum((_to_decimal(i.get("evlu_amt")) for i in buy_list), Decimal(0))
+                    pfls_sum = sum((_to_decimal(i.get("evlu_pfls_amt")) for i in buy_list), Decimal(0))
+                    if margin is None:
+                        # 예수금 산출 불가(모의 환율 미수신 등) → 총평가는 보유종목만, CASH_ASSET 미지원
+                        cash_amt = Decimal(0)
+                        cash_supported = False
+                        dnca_display = "0"
+                    else:
+                        cash_amt = _to_decimal(margin.get("dnca_amt"))
+                        dnca_display = margin.get("dnca_amt", "0")
+                    output2 = {
+                        "tot_evlu_amt": str(evlu_sum + cash_amt),  # 현금 포함 총평가 (예수금 산출 불가 시 현금 0)
+                        "evlu_pfls_smtl_amt": str(pfls_sum),
+                        "dnca_tot_amt": dnca_display,  # 외화예수금 → CASH_ASSET
+                    }
                 else:
-                    cash_amt = _to_decimal(margin.get("dnca_amt"))
-                    dnca_display = margin.get("dnca_amt", "0")
-                output2 = {
-                    "tot_evlu_amt": str(evlu_sum + cash_amt),  # 현금 포함 총평가 (예수금 산출 불가 시 현금 0)
-                    "evlu_pfls_smtl_amt": str(pfls_sum),
-                    "dnca_tot_amt": dnca_display,  # 외화예수금 → CASH_ASSET
-                }
-            else:
-                balance_data = await get_stock_balance(user_id, self.db, account_no=account_no)
-                buy_list = balance_data["output1"]
-                output2 = balance_data["output2"]
+                    balance_data = await get_stock_balance(user_id, self.db, account_no=account_no)
+                    buy_list = balance_data["output1"]
+                    output2 = balance_data["output2"]
+            except AccountExpiredError:
+                # 모의투자 기간 만료 — 보유·잔고를 읽을 수 없다. 스윙 목록(DB)은 그대로 주고 앱이 만료 표시를 하게 한다
+                account_expired = True
+                buy_list, output2, cash_supported = [], {}, False
+            await self._sync_expired_flag(account_no, account_expired)
 
             buy_dict = {item.get("pdno"): item for item in buy_list if item.get("pdno")}
             swing_codes = {swing["ST_CODE"] for swing in swing_list}
@@ -590,7 +614,7 @@ class SwingService:
                     "TOTAL_PROFIT_RATE": _rate(profit_sum, pool_principal) if pool_principal > 0 else 0.0,
                 })
 
-            return {"list": results, "summary": summary}
+            return {"list": results, "summary": summary, "ACCOUNT_EXPIRED": account_expired}
 
         except SQLAlchemyError as e:
             await self.db.rollback()
@@ -602,6 +626,18 @@ class SwingService:
         """요약에 보여줄 파킹 ETF 보유 — 파킹을 켠 풀에서 보유 중일 때만, 아니면 None"""
         if pool_setting is None or not pool_setting.parking_enabled():
             return None
+    @staticmethod
+    async def _sync_expired_flag(account_no: str, expired: bool) -> None:
+        """잔고 조회 결과로 만료 표식(Redis)을 맞춘다 — 활성화 차단(update_swing)이 읽는다. Redis 오류는 무시"""
+        try:
+            redis_client = await Redis.get_connection()
+            if expired:
+                await redis_client.set(expired_key(account_no), "1")
+            else:
+                await redis_client.delete(expired_key(account_no))
+        except Exception as e:
+            logger.warning(f"계좌 만료 표식 갱신 실패(무시): {e}")
+
         item = buy_dict.get(pool_setting.park_code)
         qty = to_decimal(item.get("hldg_qty")) if item else Decimal(0)
         if not item or qty <= 0:

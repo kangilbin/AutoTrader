@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.exceptions import ExternalServiceError, NotFoundError, ValidationError
+from app.exceptions import AccountExpiredError, ExternalServiceError, NotFoundError, ValidationError
+from app.core.account_expiry import is_account_expired_message
 from app.core.config import get_settings
 from app.core.security import decrypt
 from app.external.headers import kis_headers, kis_error_message
@@ -494,6 +495,13 @@ async def get_stock_balance(user_id: str, db: AsyncSession, fk100="", nk100="", 
     body = response["body"]
     header = response["header"]
     tr_cont = header.get("tr_cont")
+
+    if body.get("rt_cd") != "0":
+        # 거절 응답에는 output1 이 없다 — 그대로 list() 하면 TypeError(500)가 된다.
+        msg = (body.get("msg1") or "잔고 조회 실패").strip()
+        if access_data.get("simulation_yn") == "Y" and is_account_expired_message(msg):
+            raise AccountExpiredError(user_data.get("ACCOUNT_NO"))
+        raise ExternalServiceError("KIS", msg, detail={"msg_cd": body.get("msg_cd", "")})
 
     ctx_area_fk100 = body.get("ctx_area_fk100")
     ctx_area_nk100 = body.get("ctx_area_nk100")
