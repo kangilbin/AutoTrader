@@ -29,9 +29,13 @@ settings = get_settings()
 
 def _raise_if_account_expired(body: dict, access_data: dict, user_data: dict) -> None:
     """모의투자 만료 응답이면 AccountExpiredError — 그 외 거절은 기존 처리를 그대로 둔다 (조용히 빈 값으로 흐르는 경로가 있다)"""
-    if (body.get("rt_cd") != "0" and access_data.get("simulation_yn") == "Y"
-            and is_account_expired_message(body.get("msg1"))):
+    if body.get("rt_cd") == "0" or access_data.get("simulation_yn") != "Y":
+        return
+    if is_account_expired_message(body.get("msg1")):
         raise AccountExpiredError(user_data.get("ACCOUNT_NO"))
+    # 미국 만료 문구 실측용 — 모르는 거절은 조용히 빈 값으로 흐르므로 원문을 남긴다
+    logger.warning("[해외 잔고] 모의 거절 응답 (만료 문구 확인용): msg_cd=%s msg1=%s",
+                   body.get("msg_cd"), body.get("msg1"))
 
 
 async def get_stock_balance(
