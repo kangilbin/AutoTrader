@@ -121,7 +121,6 @@ class OrderService:
         """스윙 매도로 처리할 수 있는 스윙을 찾는다 — 없으면 None (주문만 하는 기존 경로로)
 
         소유권 검증을 건너뛰면 스윙 ID만 아는 사용자가 남의 스윙 상태를 바꿀 수 있다.
-        모멘텀('M') 행은 매 실행이 KIS 잔고에 맞춰 스스로 정리하므로 여기서 건드리지 않는다.
         """
         from app.domain.swing.repository import SwingRepository
 
@@ -130,7 +129,7 @@ class OrderService:
             raise NotFoundError("스윙 전략", request.SWING_ID)
         if swing.ST_CODE != request.ST_CODE:
             raise BusinessRuleError("스윙의 종목과 매도 종목이 다릅니다")
-        if swing.SWING_TYPE == "M" or (swing.HOLD_QTY or 0) <= 0:
+        if (swing.HOLD_QTY or 0) <= 0:
             return None
         return swing
 

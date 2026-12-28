@@ -161,7 +161,7 @@ def test_backtest_no_trades_before_eval_start_and_no_lookahead_on_entry():
 
 def test_entity_accepts_ichimoku_type_and_rejects_unknown():
     s = SwingTrade.create("5020627801", "NAS", "AAPL", "I")
-    assert s.SWING_TYPE == "I" and not s.is_momentum()
+    assert s.SWING_TYPE == "I"
     with pytest.raises(Exception):
         SwingTrade.create("5020627801", "NAS", "AAPL", "Z")
 

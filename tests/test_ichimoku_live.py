@@ -290,11 +290,10 @@ class StrategyApiTest(unittest.TestCase):
         from app.exceptions import BusinessRuleError, ValidationError
         flat = SimpleNamespace(SWING_TYPE="S", SIGNAL=0, HOLD_QTY=0)
         held = SimpleNamespace(SWING_TYPE="S", SIGNAL=1, HOLD_QTY=5)
-        momentum = SimpleNamespace(SWING_TYPE="M", SIGNAL=0, HOLD_QTY=0)
         SwingService._validate_type_change(flat, {"SWING_TYPE": "I"})              # 대기 중이면 바꿀 수 있다
         SwingService._validate_type_change(flat, {"USE_YN": "Y"})                  # 타입을 안 바꾸면 검증하지 않는다
         SwingService._validate_type_change(held, {"SWING_TYPE": "S"})              # 같은 값은 통과
         for swing, new, exc in ((flat, "Z", ValidationError), (flat, "M", ValidationError), (flat, "B", ValidationError),
-                                (held, "I", BusinessRuleError), (momentum, "I", BusinessRuleError)):
+                                (held, "I", BusinessRuleError)):
             with self.assertRaises(exc, msg=(swing.SWING_TYPE, new)):
                 SwingService._validate_type_change(swing, {"SWING_TYPE": new})

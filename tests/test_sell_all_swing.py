@@ -87,10 +87,9 @@ class SellAllSwingTest(unittest.IsolatedAsyncioTestCase):
         self.db.rollback.assert_awaited_once()
         self.assertEqual(self.swing.SIGNAL, 1)
 
-    async def test_momentum_or_empty_swing_uses_legacy_path(self):
-        for s in (_swing("M"), _swing(hold=0)):
-            self.swing = s
-            self.assertIsNone(await self.svc._find_sellable_swing("u", _req()))
+    async def test_empty_swing_uses_legacy_path(self):
+        self.swing = _swing(hold=0)
+        self.assertIsNone(await self.svc._find_sellable_swing("u", _req()))
 
 
 class NotFoundTest(unittest.IsolatedAsyncioTestCase):

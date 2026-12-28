@@ -2,8 +2,8 @@
 
 DB 일봉에는 보정되지 않은 분할·병합이 남아 있는 종목이 있다 (AMZN 20:1, NFLX 10:1, GE 1:8 병합 등).
 보정하지 않으면 지표·순위가 가짜 급등락을 본다. DB 자체는 건드리지 않는다.
-연구(scripts/research/portfolio_sim.py)의 같은 이름 함수와 정의가 같다 — 패리티 테스트가 지킨다 (tests/test_momentum_ranking.py).
-사용처: 상대 모멘텀 순위(domain/momentum), 일목균형표 지표 캐시(domain/swing/service.py)
+연구(scripts/research/portfolio_sim.py)의 같은 이름 함수와 정의가 같다.
+사용처: 일목균형표 지표 캐시(domain/swing/service.py)
 """
 from typing import Optional
 

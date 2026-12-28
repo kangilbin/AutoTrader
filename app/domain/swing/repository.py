@@ -84,7 +84,7 @@ class SwingRepository:
             "LEFT JOIN ACCOUNT A ON ST.ACCOUNT_NO = A.ACCOUNT_NO "
             "AND A.ACCOUNT_ID = (SELECT MAX(A2.ACCOUNT_ID) FROM ACCOUNT A2 WHERE A2.ACCOUNT_NO = ST.ACCOUNT_NO) "
             "LEFT JOIN AUTH_KEY U ON A.USER_ID = U.USER_ID AND A.AUTH_ID = U.AUTH_ID "
-            "WHERE ST.USE_YN = 'Y' AND ST.SWING_TYPE <> 'M'"
+            "WHERE ST.USE_YN = 'Y'"
         )
         result = await self.db.execute(query)
         return result.all()
@@ -97,7 +97,7 @@ class SwingRepository:
             "JOIN ACCOUNT A ON ST.ACCOUNT_NO = A.ACCOUNT_NO "
             "AND A.ACCOUNT_ID = (SELECT MAX(A2.ACCOUNT_ID) FROM ACCOUNT A2 WHERE A2.ACCOUNT_NO = ST.ACCOUNT_NO) "
             "JOIN AUTH_KEY U ON A.USER_ID = U.USER_ID AND A.AUTH_ID = U.AUTH_ID "
-            "WHERE ST.USE_YN = 'Y' AND ST.SWING_TYPE <> 'M' AND ST.MRKT_CODE IN ('J', 'NX', 'UN')"
+            "WHERE ST.USE_YN = 'Y' AND ST.MRKT_CODE IN ('J', 'NX', 'UN')"
         )
         result = await self.db.execute(query)
         return result.all()
@@ -110,7 +110,7 @@ class SwingRepository:
             "JOIN ACCOUNT A ON ST.ACCOUNT_NO = A.ACCOUNT_NO "
             "AND A.ACCOUNT_ID = (SELECT MAX(A2.ACCOUNT_ID) FROM ACCOUNT A2 WHERE A2.ACCOUNT_NO = ST.ACCOUNT_NO) "
             "JOIN AUTH_KEY U ON A.USER_ID = U.USER_ID AND A.AUTH_ID = U.AUTH_ID "
-            "WHERE ST.USE_YN = 'Y' AND ST.SWING_TYPE <> 'M' AND ST.MRKT_CODE IN ('NYS', 'NAS', 'AMS')"
+            "WHERE ST.USE_YN = 'Y' AND ST.MRKT_CODE IN ('NYS', 'NAS', 'AMS')"
         )
         result = await self.db.execute(query)
         return result.all()
@@ -180,12 +180,11 @@ class SwingRepository:
 
         USE_YN 만 끈다. HOLD_QTY·SIGNAL·ENTRY_PRICE 는 그대로 둔다: 만료 계좌는 청산도 못 하므로
         포지션 기록을 지우면 계좌가 다시 열렸을 때 실보유 대조가 기댈 기준이 사라진다.
-        SWING_TYPE='M'(상대 모멘텀)은 자체 배치가 관리하므로 건드리지 않는다.
         Returns: 비활성화한 스윙 수
         """
         query = (
             update(SwingTrade)
-            .filter(SwingTrade.ACCOUNT_NO == account_no, SwingTrade.USE_YN == 'Y', SwingTrade.SWING_TYPE != 'M')
+            .filter(SwingTrade.ACCOUNT_NO == account_no, SwingTrade.USE_YN == 'Y')
             .values(USE_YN='N', MOD_DT=datetime.now())
             .execution_options(synchronize_session=False)
         )
@@ -202,7 +201,7 @@ class SwingRepository:
         """
         market = SwingTrade.MRKT_CODE.in_(US_MARKETS) if overseas else SwingTrade.MRKT_CODE.not_in(US_MARKETS)
         query = select(SwingTrade).filter(
-            SwingTrade.ACCOUNT_NO == account_no, SwingTrade.USE_YN == 'Y', SwingTrade.SWING_TYPE != 'M', market,
+            SwingTrade.ACCOUNT_NO == account_no, SwingTrade.USE_YN == 'Y', market,
             SwingTrade.HOLD_QTY > 0
         )
         result = await self.db.execute(query)
@@ -246,7 +245,7 @@ class SwingRepository:
         """
         query = (
             select(SwingTrade.MRKT_CODE, SwingTrade.ST_CODE)
-            .filter(SwingTrade.USE_YN == 'Y', SwingTrade.SWING_TYPE != 'M')
+            .filter(SwingTrade.USE_YN == 'Y')
             .distinct()
         )
         result = await self.db.execute(query)
