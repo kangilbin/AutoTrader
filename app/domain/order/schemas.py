@@ -21,4 +21,5 @@ class SellAllRequest(BaseModel):
     ST_CODE: str    # 종목코드
     MRKT_CODE: str  # 시장구분코드 (J, NX, UN, NYS, NAS, AMS)
     QTY: int        # 매도 수량
+    SWING_ID: Optional[int] = None  # 있으면 해당 스윙의 매도로 처리 (체결 이력 기록·사이클 종료)
 
