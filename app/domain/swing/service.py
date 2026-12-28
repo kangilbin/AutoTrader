@@ -23,7 +23,10 @@ from app.domain.swing.entity import SwingTrade, EmaOption, MOMENTUM_TYPE
 from app.domain.swing.schemas import SwingCreateRequest, SwingResponse
 from app.domain.stock.service import StockService
 from app.domain.stock.stock_data_batch import fetch_and_store_3_years_data
-from app.exceptions import DatabaseError, NotFoundError, DuplicateError, BusinessRuleError, ValidationError
+from app.exceptions import (
+    AccountExpiredError, DatabaseError, NotFoundError, DuplicateError, BusinessRuleError, ValidationError,
+)
+from app.core.account_expiry import expired_key
 from app.core.market_code import is_overseas, from_ovrs_excg_cd
 from app.external.kis_api import get_stock_balance
 from app.external import foreign_api
@@ -622,11 +625,6 @@ class SwingService:
             raise DatabaseError("스윙 매핑에 실패했습니다")
 
     @staticmethod
-    def _parking_summary(pool_setting, buy_dict: dict, to_amount, to_decimal):
-        """요약에 보여줄 파킹 ETF 보유 — 파킹을 켠 풀에서 보유 중일 때만, 아니면 None"""
-        if pool_setting is None or not pool_setting.parking_enabled():
-            return None
-    @staticmethod
     async def _sync_expired_flag(account_no: str, expired: bool) -> None:
         """잔고 조회 결과로 만료 표식(Redis)을 맞춘다 — 활성화 차단(update_swing)이 읽는다. Redis 오류는 무시"""
         try:
@@ -638,6 +636,11 @@ class SwingService:
         except Exception as e:
             logger.warning(f"계좌 만료 표식 갱신 실패(무시): {e}")
 
+    @staticmethod
+    def _parking_summary(pool_setting, buy_dict: dict, to_amount, to_decimal):
+        """요약에 보여줄 파킹 ETF 보유 — 파킹을 켠 풀에서 보유 중일 때만, 아니면 None"""
+        if pool_setting is None or not pool_setting.parking_enabled():
+            return None
         item = buy_dict.get(pool_setting.park_code)
         qty = to_decimal(item.get("hldg_qty")) if item else Decimal(0)
         if not item or qty <= 0:

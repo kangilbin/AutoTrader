@@ -14,6 +14,7 @@ from app.exceptions import AccountExpiredError, ExternalServiceError
 from app.external import foreign_api, kis_api
 
 EXPIRED = "모의투자 주문이 불가한 계좌입니다."
+EXPIRED_BALANCE = "모의투자 신청내역을 확인하세요."
 ACCOUNT = "5020627801"
 
 
@@ -21,6 +22,7 @@ class MatcherTest(unittest.TestCase):
     def test_expired_phrase(self):
         self.assertTrue(is_account_expired_message(EXPIRED))
         self.assertTrue(is_account_expired_message(f"  {EXPIRED}  "))
+        self.assertTrue(is_account_expired_message(EXPIRED_BALANCE))  # 잔고 조회 실측 문구
 
     def test_other_messages_do_not_match(self):
         for msg in ("초당 거래건수를 초과하였습니다.", "주문가능금액을 초과", "", None):
@@ -40,6 +42,10 @@ class KisBalanceTest(unittest.IsolatedAsyncioTestCase):
     async def test_expired_mock_raises_account_expired(self):
         with self.assertRaises(AccountExpiredError):
             await self._call("Y", {"rt_cd": "1", "msg_cd": "X", "msg1": EXPIRED})
+
+    async def test_balance_expired_phrase_raises_account_expired(self):
+        with self.assertRaises(AccountExpiredError):
+            await self._call("Y", {"rt_cd": "1", "msg_cd": "X", "msg1": EXPIRED_BALANCE})
 
     async def test_other_rejection_is_external_error_not_type_error(self):
         with self.assertRaises(ExternalServiceError):
@@ -90,6 +96,60 @@ class OrderRejectionTest(unittest.IsolatedAsyncioTestCase):
     async def test_real_account_never_deactivated(self):
         result, deactivate = await self._place(EXPIRED, sim=False)
         deactivate.assert_not_awaited()
+
+
+class MappingSwingExpiredTest(unittest.IsolatedAsyncioTestCase):
+    """스윙 목록 조회 — 만료 계좌는 500 이 아니라 목록 + ACCOUNT_EXPIRED 로 응답한다 (NameError 로 500 이 났던 경로)"""
+
+    async def _run(self, balance):
+        from app.domain.swing import service as svc_mod
+
+        class FakeDB:
+            async def commit(self): pass
+            async def rollback(self): pass
+
+        class FakePoolRepo:
+            def __init__(self, db): pass
+            async def find(self, account_no, market): return None
+
+        class FakeRedis:
+            def __init__(self): self.calls = []
+            async def set(self, k, v): self.calls.append(("set", k))
+            async def delete(self, k): self.calls.append(("delete", k))
+
+        redis = FakeRedis()
+        swings = [{"SWING_ID": 1, "ACCOUNT_NO": ACCOUNT, "MRKT_CODE": "J", "ST_CODE": "005930", "ST_NM": "삼성",
+                   "USE_YN": "N", "SIGNAL": 0, "HOLD_QTY": 0}]
+        service = svc_mod.SwingService(FakeDB())
+
+        async def find_all(account_no, mrkt_code=None):
+            return swings
+        service.repo = type("R", (), {"find_all_by_account_no": staticmethod(find_all)})()
+        with patch.object(svc_mod, "get_stock_balance", balance), \
+                patch.object(svc_mod, "PoolRepository", FakePoolRepo), \
+                patch.object(svc_mod.Redis, "get_connection", AsyncMock(return_value=redis)):
+            return await service.mapping_swing("u", ACCOUNT, "J"), redis
+
+    async def test_expired_returns_list_with_flag(self):
+        result, redis = await self._run(AsyncMock(side_effect=AccountExpiredError(ACCOUNT)))
+        self.assertTrue(result["ACCOUNT_EXPIRED"])
+        self.assertEqual([r["ST_CODE"] for r in result["list"]], ["005930"])
+        self.assertEqual(redis.calls[0][0], "set")
+
+    async def test_normal_clears_flag(self):
+        balance = AsyncMock(return_value={"output1": [], "output2": {"tot_evlu_amt": "0"}})
+        result, redis = await self._run(balance)
+        self.assertFalse(result["ACCOUNT_EXPIRED"])
+        self.assertEqual(redis.calls[0][0], "delete")
+
+    async def test_activation_rejected_when_flagged(self):
+        from app.domain.swing import service as svc_mod
+
+        class R:
+            async def exists(self, k): return 1
+        with patch.object(svc_mod.Redis, "get_connection", AsyncMock(return_value=R())):
+            with self.assertRaises(AccountExpiredError):
+                await svc_mod.SwingService._reject_if_account_expired(ACCOUNT)
 
 
 if __name__ == "__main__":

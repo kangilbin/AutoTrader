@@ -9,14 +9,18 @@ KIS 가 문구를 바꾸면 매칭이 빗나가 '일반 주문 실패'로 남는
 """
 from typing import Optional
 
-EXPIRED_PHRASE = "모의투자 주문이 불가한 계좌"
+# 조회·주문마다 문구가 다르다 (2026-12-28 실측: 주문 = 앞 문구, 잔고 조회 = 뒤 문구)
+EXPIRED_PHRASES = (
+    "모의투자 주문이 불가한 계좌",
+    "모의투자 신청내역을 확인하세요",
+)
 
 # 만료 확인된 계좌 표식 (Redis). 목록 조회가 갱신하고, 활성화 차단이 읽는다.
 _KEY_PREFIX = "account_expired:"
 
 
 def is_account_expired_message(msg: Optional[str]) -> bool:
-    return bool(msg) and EXPIRED_PHRASE in msg
+    return bool(msg) and any(p in msg for p in EXPIRED_PHRASES)
 
 
 def expired_key(account_no: str) -> str:
