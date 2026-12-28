@@ -504,6 +504,17 @@ class SwingService:
                 logger.warning(f"풀 손익 조회 실패 → 기존 표시로 대체: {e}")
                 pool_active, realized_by_swing = False, {}
 
+            # 만료 계좌 — 잔고를 못 읽어 총자산 기준(풀 모드)이 성립하지 않지만, 매매 이력은 DB 에 그대로 있다.
+            # 행에는 확정 손익(TRADE_HISTORY 합)을 보여주고 보유·평가는 알 수 없어 비워 둔다.
+            realized_expired = {}
+            if account_expired:
+                try:
+                    realized_expired = await TradeHistoryRepository(self.db).sum_realized_pnl(
+                        [s["SWING_ID"] for s in swing_list]
+                    )
+                except Exception as e:
+                    logger.warning(f"만료 계좌 확정 손익 조회 실패 → 손익 없이 표시: {e}")
+
             def _pct_of_total(value: Decimal) -> float:
                 return round(float(value / total_eval_dec * 100), 2) if total_eval_dec else 0.0
 
@@ -523,6 +534,16 @@ class SwingService:
                         results.append({
                             **swing,
                             "EVLU_PFLS_RT": _pct_of_total(realized),
+                            "EVLU_PFLS_AMT": _to_amount(realized),
+                            "REALIZED_PFLS_AMT": _to_amount(realized),
+                        })
+                        continue
+                    if account_expired:
+                        realized = realized_expired.get(swing["SWING_ID"], Decimal(0))
+                        profit_sum += realized
+                        results.append({
+                            **swing,
+                            "EVLU_PFLS_RT": 0.0,   # 총자산을 알 수 없어 비율은 말하지 않는다
                             "EVLU_PFLS_AMT": _to_amount(realized),
                             "REALIZED_PFLS_AMT": _to_amount(realized),
                         })
@@ -616,6 +637,10 @@ class SwingService:
                     # 입출금을 반영하지 않아 출금 뒤에는 누적 이익이 총자산보다 클 수 있다 → 원금이 0 이하면 수익률을 말하지 않는다
                     "TOTAL_PROFIT_RATE": _rate(profit_sum, pool_principal) if pool_principal > 0 else 0.0,
                 })
+
+            if account_expired:
+                # 원금·평가는 알 수 없다 — 확정 손익 합계(종합 수익)만 의미가 있다
+                summary.update({"TOTAL_VALUE": _to_amount(0), "TOTAL_PROFIT_RATE": 0.0})
 
             return {"list": results, "summary": summary, "ACCOUNT_EXPIRED": account_expired}
 

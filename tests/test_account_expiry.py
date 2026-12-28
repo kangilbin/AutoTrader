@@ -136,6 +136,22 @@ class MappingSwingExpiredTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([r["ST_CODE"] for r in result["list"]], ["005930"])
         self.assertEqual(redis.calls[0][0], "set")
 
+    async def test_expired_keeps_realized_pnl_from_history(self):
+        """만료 계좌여도 DB 의 매매 이력(확정 손익)은 목록·요약에 남는다"""
+        from decimal import Decimal
+        from app.domain.swing import service as svc_mod
+
+        class FakeHistoryRepo:
+            def __init__(self, db): pass
+            async def sum_realized_pnl(self, ids): return {1: Decimal("-35000")}
+
+        with patch.object(svc_mod, "TradeHistoryRepository", FakeHistoryRepo):
+            result, _ = await self._run(AsyncMock(side_effect=AccountExpiredError(ACCOUNT)))
+        row = result["list"][0]
+        self.assertEqual((row["REALIZED_PFLS_AMT"], row["EVLU_PFLS_AMT"]), (-35000, -35000))
+        self.assertEqual(result["summary"]["TOTAL_PROFIT"], -35000)
+        self.assertEqual(result["summary"]["TOTAL_VALUE"], 0)
+
     async def test_normal_clears_flag(self):
         balance = AsyncMock(return_value={"output1": [], "output2": {"tot_evlu_amt": "0"}})
         result, redis = await self._run(balance)
