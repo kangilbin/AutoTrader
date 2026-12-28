@@ -579,8 +579,13 @@ class SwingService:
             # output2에서 계좌 요약 정보 매핑
             total_eval = _to_amount(output2.get("tot_evlu_amt", 0))  # 현재 총평가금(현금 포함)
             unrealized = _to_decimal(output2.get("evlu_pfls_smtl_amt", 0))  # 보유종목 평가손익
-            # 매입금액 = 보유종목 매입금액 합계 (국내·해외 모두 output1 pchs_amt)
-            purchase = sum((_to_decimal(i.get("pchs_amt")) for i in buy_list), Decimal(0))
+            # 파킹 ETF 는 스윙이 아니라 목록에 없다 — 매입금액·평가손익에서 빼야 ETF 가격 변동이
+            # 스윙 손익(+/-)으로 섞이지 않는다. 파킹 손익은 PARKING 필드로 따로 내려간다.
+            pool_market = "US" if overseas else "KR"
+            park_items = [i for i in buy_list if is_park_etf(pool_market, i.get("pdno"))]
+            unrealized -= sum((_to_decimal(i.get("evlu_pfls_amt")) for i in park_items), Decimal(0))
+            # 매입금액 = 스윙 종목 매입금액 합계 (국내·해외 모두 output1 pchs_amt)
+            purchase = sum((_to_decimal(i.get("pchs_amt")) for i in buy_list if i not in park_items), Decimal(0))
 
             def _rate(profit: Decimal, base: Decimal) -> float:
                 return round(float(profit / base * 100), 2) if base else 0.0

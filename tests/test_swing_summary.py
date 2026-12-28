@@ -287,6 +287,39 @@ class SortAndParkingTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(r["list"]), 1)
 
 
+class ParkingExcludedFromUnrealizedTest(unittest.IsolatedAsyncioTestCase):
+    """파킹 ETF 의 가격 변동이 요약의 평가손익·매입금액(스윙 기준)에 섞이지 않는다"""
+
+    # KIS output2 의 평가손익 합은 계좌 전체(스윙 50,000 + 파킹 -20,000 = 30,000)
+    OUT2 = {"tot_evlu_amt": "10000000", "evlu_pfls_smtl_amt": "30000", "dnca_tot_amt": "9300000"}
+
+    def etf(self, pfls=-20_000):
+        return holding("459580", 80, 8_000_000, pfls, -0.25, 8_020_000)
+
+    async def test_summary_excludes_parking_profit_and_purchase(self):
+        swing_pos = holding("A", 10, 700_000, 50_000, 7.69, 650_000)
+        env = Env(swings=[row(1, "A")], holdings=[swing_pos, self.etf()], output2=self.OUT2)
+        s = (await env.run())["summary"]
+        self.assertEqual(s["UNREALIZED_PROFIT"], 50_000)
+        self.assertEqual(s["TOTAL_PURCHASE_AMOUNT"], 650_000)
+        self.assertEqual(s["UNREALIZED_PROFIT_RATE"], round(50_000 / 650_000 * 100, 2))
+
+    async def test_parking_only_account_shows_zero_not_etf_swings(self):
+        out2 = {**self.OUT2, "evlu_pfls_smtl_amt": "-20000"}
+        s = (await Env(swings=[row(1, "A")], holdings=[self.etf()], output2=out2).run())["summary"]
+        self.assertEqual((s["UNREALIZED_PROFIT"], s["TOTAL_PURCHASE_AMOUNT"], s["UNREALIZED_PROFIT_RATE"]), (0, 0, 0.0))
+
+    async def test_without_parking_values_are_unchanged(self):
+        swing_pos = holding("A", 10, 700_000, 50_000, 7.69, 650_000)
+        s = (await Env(swings=[row(1, "A")], holdings=[swing_pos]).run())["summary"]
+        self.assertEqual((s["UNREALIZED_PROFIT"], s["TOTAL_PURCHASE_AMOUNT"]), (50_000, 650_000))
+
+    async def test_parking_still_reported_separately(self):
+        env = Env(swings=[row(1, "A")], holdings=[self.etf()], output2=self.OUT2,
+                  pool_setting=PoolSetting.create(ACCOUNT, "KR", use_yn="Y"))
+        self.assertEqual((await env.run())["summary"]["PARKING"]["PROFIT"], -20_000)
+
+
 class RealizedPnlQueryTest(unittest.IsolatedAsyncioTestCase):
     """sum_realized_pnl 조회 조건 — 매수 거래가 섞이거나 다른 스윙이 합쳐지면 확정 손익이 틀어진다"""
 
