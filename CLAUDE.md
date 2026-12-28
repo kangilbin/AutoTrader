@@ -265,7 +265,7 @@ async def create_swing(
    | SWING_TYPE | 전략 |
    |------------|------|
    | `S` | `SingleEMAStrategy` — 단일 20EMA + 단일 청산선 |
-   | `I` | `IchimokuStrategy` — 일목균형표: 구름 위 + 전환선>기준선 상태가 최근 5일 내 성립하면 진입, 종가가 구름 하단 아래로 마감하면 청산 (쿨다운·부분익절 없음, 사이징 손절선 = 구름 하단) |
+   | `I` | `IchimokuStrategy` — 일목균형표: 구름 위 + 전환선>기준선 상태가 최근 5일 내 성립하면 진입, 종가가 구름 하단 아래로 **2거래일 연속** 마감하면 청산 (쿨다운·부분익절 없음, 사이징 손절선 = 구름 하단. `BaseIchimokuStrategy.EXIT_CONFIRM_DAYS`, 1 이면 예전 하루 이탈 규칙) |
    | 그 외 | `SingleEMAStrategy` 폴백 (warning 로그) |
 
    **백테스트** — `backtest/strategy_factory.py` → `BacktestStrategy` 상속
@@ -292,6 +292,7 @@ async def create_swing(
    일목(`I`)은 전부 끈다. **일목 신호는 전일 완성봉 기준**이다 — 지표 캐시(`indicators:{code}`, 종목 단위 하나라 EMA 페이로드에 `ichi_*` 값을 얹는다)를 하루 내내 읽고,
    전일 종가로 판정해 오늘 장 시작 뒤 첫 배치에서 주문한다 (백테스트의 t 종가 판정·t+1 시가 체결과 같다). 진입 신호는 상태가 성립한 날부터 5일간 켜져 있어 첫날 못 사도 재시도된다.
    **일목 근거와 한계**: 워크포워드(`scripts/research/ichimoku_popular.py`, 후보 B0-X2) 검증 구간에서 한국·미국 모두 플러스였지만 같은 낙폭의 "지수+예금" 선에 못 미쳤다(사전 기준 미통과).
+   **청산 2일 연속 확인**(2026-12-05): 같은 무작위 우선순위 시드 30개로 기준선(B0-X2)과 짝지어 비교(`scripts/research/ichimoku_improve.py` 후보 P1, `ichimoku_p1_holdout.py`)했을 때 훈련·검증·홀드아웃(2015~2019) 모두 ΔMAR>0 이었다 (홀드아웃 한국 +0.16·미국 +0.19). 단 홀드아웃에서도 절대 성과는 낮고(기준선 한국 CAGR 1.1%→6.3%) 지수+예금 선과는 비교하지 않았으며, 청산이 하루 늦어 갭하락 때 손실이 1R 을 넘을 수 있고 풀이 작아(한국 81·미국 87) 생존 편향이 있다. 같은 기준선에 대한 변형 15개(진입 필터·청산 확인·부분익절·성과 게이트·우선순위) 중 홀드아웃까지 통과한 것은 이것 하나다. **백테스트 비교 주의**: 한도(10종목)가 찬 구조라 같은 신호에서도 선택 순서만 달라져 MAR 표준편차가 0.13~0.22 흔들린다 — 변형 효과는 단일 기준선이 아니라 같은 시드 짝지은 비교나 잡음 밴드로 판단할 것.
    AI 종목 분석은 등록된 모든 전략을 추천 후보로 삼으므로 `describe()` 에 이 한계를 적어 두었다 — 설명을 고칠 때 근거 없는 낙관을 넣지 말 것.
    **API**: `GET /swing/strategies` 가 선택 가능한 전략 목록(SWING_TYPE·설명·백테스트 가능 여부)을 준다. `PUT /swing/{id}/settings` 의 `SWING_TYPE` 변경은 실전 등록 타입만 허용하고,
    보유 중이거나 SIGNAL≠0 이면 거부한다(전략마다 사이클 상태가 달라 넘겨받을 수 없다). 같은 `SWING_TYPE` 으로 `POST /backtesting` 을 돌리면 그 전략의 규칙으로 백테스트된다.
@@ -398,7 +399,6 @@ async def create_swing(
     신호·OBV 쿨다운(SIGNAL 3/4) 없이 마지막 배치에서 재매수. 마지막 청산가는 Redis `last_exit_price:{id}`, SMA200 은 지표 캐시
     `sma200`·`sma200_prev20`(**전략 캐시 로더 `get_cached_indicators` 의 통과 키**). 쿨다운은 체결 때만 풀린다(`_pool_buy`, `EntryCandidate.recovery`).
 
-- **상대 모멘텀 월간 리밸런싱** (`domain/momentum`, 2026-11-26, **모의 계좌 전용**): 시장별(KR/US) 고정 유니버스(`universe.json`)를 6-1 모멘텀
 - **모의투자 기간 만료** (`core/account_expiry.py`, `swing/trading/account_expiry.py`, 2026-12-23): 만료는 계좌의 속성이다. 모의 계좌 주문이 `모의투자 주문이 불가한 계좌` 로 거절되면
   `deactivate_expired_account` 가 그 계좌의 활성 스윙을 **USE_YN='N' 만** 일괄 비활성화한다(HOLD_QTY·SIGNAL 보존, `SWING_TYPE='M'` 제외) + Redis `account_expired:{계좌}` 표식 + 푸시 1회.
   같은 사이클의 남은 후보는 `process_single_swing`·`_pool_buy` 가 USE_YN 을 다시 읽어 건너뛴다. 실계좌(SIMULATION_YN='N')는 이 경로를 타지 않는다.
@@ -406,6 +406,7 @@ async def create_swing(
   표식이 있으면 `PUT /swing/{id}/settings` 의 활성화(N→Y)를 같은 코드로 거부한다 — 표식은 목록 조회가 만료 해제까지 갱신한다.
   **미확인**: 잔고 조회 쪽 만료 문구가 주문 쪽과 같은지는 실응답으로 못 봤다(다르면 목록은 502 + KIS 메시지로 나온다). 모멘텀 배치(M)는 처리하지 않았다.
 
+- **상대 모멘텀 월간 리밸런싱** (`domain/momentum`, 2026-11-26, **모의 계좌 전용**): 시장별(KR/US) 고정 유니버스(`universe.json`)를 6-1 모멘텀
   (종가(t−21봉) ÷ 종가(t−126봉) − 1)으로 순위 매겨 상위 10종목을 보유한다. 그 달 첫 실행이 계획을 만들고(전일까지 완성봉 기준 — 연구의 "월말 종가 판정, 다음 날 시가 체결"과 같은 의미),
   이탈 종목만 전량 매도 → 신규 편입을 총자산 9.5%씩 매수한다 (현금이 모자라면 목표의 50% 이상일 때 살 수 있는 만큼, 거래대금 한도는 수량 축소, 영구히 못 사는 종목은 차순위로 대체).
   **기본 꺼짐**(`MOMENTUM_ENABLED`), 켜도 `MOMENTUM_ACCOUNT_NOS` 의 `SIMULATION_YN='Y'` 계좌만 — 코드가 실계좌를 거부한다. 무손절·집중 보유라 백테스트 MDD 23~50%.

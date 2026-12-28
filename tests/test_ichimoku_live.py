@@ -65,6 +65,7 @@ class SignalTest(unittest.IsolatedAsyncioTestCase):
     async def test_exit_only_on_cloud_bottom_close(self):
         r = await self.exit(cache(ichi_exit=True, close=88.0))
         assert r["action"] == "SELL" and r["reasons"][0] == "구름 하단 이탈"
+        assert "2거래일 연속" in r["reasons"][1]                      # 연속 이탈 확인 규칙임을 사유에 남긴다
         assert (await self.exit(cache(ichi_exit=False)))["action"] == "HOLD"
         assert (await self.exit(cache(), price=50.0))["action"] == "HOLD"     # 장중 급락만으로는 팔지 않는다 (종가 기준)
 

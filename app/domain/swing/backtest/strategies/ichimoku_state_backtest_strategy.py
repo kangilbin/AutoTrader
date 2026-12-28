@@ -2,7 +2,7 @@
 일목균형표(SWING_TYPE='I') 백테스팅 전략 — 실전 IchimokuStrategy 와 같은 규칙 (BaseIchimokuStrategy)
 
 **진입:** 구름 위 + 전환선 > 기준선 상태가 최근 5거래일 안에 성립해 유지 중 → 다음 봉 시가 매수
-**청산:** 종가가 구름 하단 아래로 마감 → 다음 봉 시가 매도 (부분익절·쿨다운 없음)
+**청산:** 종가가 구름 하단 아래로 EXIT_CONFIRM_DAYS(=2)거래일 연속 마감 → 다음 봉 시가 매도 (부분익절·쿨다운 없음)
 **수량:** 배정금(init_amount)의 95% (full_entry 면 100%) — 실전은 풀 사이징(손절선=구름 하단 기준 위험 비율)이 정하지만,
           이 백테스트는 종목 하나에 배정금을 거는 단일 종목 시뮬레이션이라 고정 비율로 본다.
 차트용으로 price_history 와 ichimoku_history(전환선·기준선·선행스팬 A/B·구름 상/하단·후행스팬) · ichimoku_future(미래 구름 26봉)를 함께 돌려준다.
@@ -59,7 +59,7 @@ class IchimokuBacktestStrategy(BacktestStrategy, BaseIchimokuStrategy):
                 close, bot = float(df["STCK_CLPR"].iloc[i]), float(frame["cloud_bot"].iloc[i])
                 capital = self._execute_sell(
                     trades, next_date, fill_sell(open_next, mrkt_code), capital,
-                    ["구름 하단 이탈", f"종가 {close:,.2f} < 구름 하단 {bot:,.2f}"], mrkt_code=mrkt_code)
+                    ["구름 하단 이탈", f"{self.EXIT_CONFIRM_DAYS}거래일 연속 구름 하단 아래 마감 (종가 {close:,.2f} < 구름 하단 {bot:,.2f})"], mrkt_code=mrkt_code)
                 holding = False
 
         eval_df = df[df["STCK_BSOP_DATE"] >= eval_start].copy()

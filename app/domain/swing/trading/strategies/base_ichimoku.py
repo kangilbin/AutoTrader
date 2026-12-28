@@ -6,10 +6,16 @@
 규칙 (SWING_TYPE='I', 표준 기간 9/26/52 — 튜닝하지 않는다):
   진입  구름 위(종가 > 구름 상단) + 전환선 > 기준선인 상태가 **최근 RECENT_DAYS 거래일 안에 성립해 지금도 유지** 중
         (막 성립한 상태만 — 오래 유지돼 온 상태에는 새로 들어가지 않는다)
-  청산  종가가 구름 하단 아래로 마감
+  청산  종가가 구름 하단 아래로 **EXIT_CONFIRM_DAYS(=2) 거래일 연속** 마감 (하루만 이탈했다 복귀하는 거짓 청산을 거른다. 1 로 두면 예전 규칙)
   없음  부분익절·OBV 쿨다운·종가 확인 — 청산 뒤 조건이 다시 맞으면 바로 다시 들어갈 수 있다
   사이징 손절선  구름 하단 (풀 사이징이 '손절선까지의 거리'로 수량을 정한다)
 신호는 **완성된 봉** 기준이다 — t 봉 종가로 판정하고 t+1 봉 시가에 체결한다 (실전은 전일 완성봉으로 판정해 오늘 장 시작 뒤 첫 배치에서 주문).
+
+청산 2일 연속 확인의 근거와 한계 (scripts/research/ichimoku_improve.py 후보 P1, ichimoku_p1_holdout.py — 2026-12-05):
+  같은 무작위 우선순위 시드 30개로 기준선(B0-X2)과 짝지어 비교했을 때 훈련·검증·홀드아웃(2015~2019) 모두 ΔMAR > 0 이었다
+  (홀드아웃 한국 +0.16·미국 +0.19, 사전 기준 통과). 단 절대 성과는 낮다(홀드아웃 기준선 한국 CAGR 1.1% → 6.3%) — "덜 나쁘다"이지 지수 대비 우위의 증거가 아니다.
+  청산이 하루 늦어져 갭하락 때 손실이 1R 을 넘을 수 있고, 홀드아웃 종목 풀이 작아(한국 81·미국 87) 생존 편향이 있다.
+  같은 기준선에 대한 청산·필터 변형 15개 중 홀드아웃까지 통과한 것은 이것 하나다.
 
 근거와 한계 (scripts/research/ichimoku_popular.py 워크포워드, 후보명 B0-X2):
   훈련(2020-05~2023-06)에서 15개 후보 중 1위로 뽑혀 동결, 검증(2023-07~2026-10)에서 한국 CAGR 17.5%·MDD 27.5%·MAR 0.64,
@@ -28,6 +34,7 @@ class BaseIchimokuStrategy:
     SENKOU_B_PERIOD = 52
     SENKOU_SHIFT = 26
     RECENT_DAYS = 5
+    EXIT_CONFIRM_DAYS = 2        # 종가가 구름 하단 아래로 연속 이 일수만큼 마감해야 청산 (1 = 하루 이탈로 청산하던 예전 규칙)
 
     # 구름(선행스팬 B 52봉 + 26봉 시프트)이 처음 계산되는 봉 + 최근 상태 판정에 필요한 봉
     MIN_BARS = SENKOU_B_PERIOD + SENKOU_SHIFT + RECENT_DAYS + 1
@@ -36,7 +43,8 @@ class BaseIchimokuStrategy:
     def compute_frame(cls, df: pd.DataFrame) -> pd.DataFrame:
         """일봉 → 지표·신호 프레임 (날짜 오름차순, 인덱스는 df 와 같은 위치). 모든 값은 그 봉의 종가 시점까지의 데이터만 쓴다
 
-        컬럼: tenkan, kijun, senkou_a, senkou_b, cloud_top, cloud_bot, state(구름 위 + 전환선>기준선), entry, exit
+        컬럼: tenkan, kijun, senkou_a, senkou_b, cloud_top, cloud_bot, state(구름 위 + 전환선>기준선), entry,
+              below(그 봉 종가 < 그 봉의 구름 하단), exit(below 가 EXIT_CONFIRM_DAYS 봉 연속)
         선행스팬은 26봉 전에 계산된 값이다 (그 봉에 이미 알려진 구름) — 선견이 없다.
         """
         h = df["STCK_HGPR"].astype(float).reset_index(drop=True)
@@ -51,9 +59,12 @@ class BaseIchimokuStrategy:
 
         state = (c > top) & (tenkan > kijun)
         prev_all = state.astype(float).shift(1).rolling(cls.RECENT_DAYS).sum() == cls.RECENT_DAYS
+        below = c < bot
+        # 연속 이탈 — 각 봉이 자기 날짜의 구름 하단 아래였는지를 EXIT_CONFIRM_DAYS 봉 연속으로 본다 (모자란 앞쪽 구간은 False)
+        confirmed = below.astype(float).rolling(cls.EXIT_CONFIRM_DAYS).sum() == cls.EXIT_CONFIRM_DAYS
         out = pd.DataFrame({
             "tenkan": tenkan, "kijun": kijun, "senkou_a": sa, "senkou_b": sb, "cloud_top": top, "cloud_bot": bot,
-            "state": state, "entry": state & ~prev_all, "exit": c < bot,
+            "state": state, "entry": state & ~prev_all, "below": below, "exit": confirmed,
         })
         out.index = df.index
         return out

@@ -56,7 +56,7 @@ class IchimokuStrategy(TradingStrategy, BaseIchimokuStrategy):
         return {
             "이름": cls.name,
             "요약": (f"종가가 구름 위에 있고 전환선이 기준선 위인 상승 상태가 막 시작된 종목을 사서, "
-                     f"종가가 구름 하단 아래로 마감하면 판다 (일목균형표 {cls.TENKAN_PERIOD}/{cls.KIJUN_PERIOD}/{cls.SENKOU_B_PERIOD}). "
+                     f"종가가 구름 하단 아래로 {cls.EXIT_CONFIRM_DAYS}거래일 연속 마감하면 판다 (일목균형표 {cls.TENKAN_PERIOD}/{cls.KIJUN_PERIOD}/{cls.SENKOU_B_PERIOD}). "
                      "추세가 시작될 때 올라타고 구름 이탈로 끝내는 추세추종이다"),
             "매수조건": [
                 "전일 종가가 구름 상단 위 (선행스팬 A·B 중 높은 쪽)",
@@ -72,7 +72,8 @@ class IchimokuStrategy(TradingStrategy, BaseIchimokuStrategy):
                         f"{float(DEFAULT_RISK_PCT) * 100:g}%가 되는 수량 (종목당 비중 상한 있음). "
                         f"구름 하단이 멀수록 수량이 줄어든다. 진입은 사이클당 1회 (추가 매수 없음)"),
             "청산": [
-                "전일 종가가 구름 하단 아래로 마감하면 오늘 장 시작 뒤 첫 배치에서 전량 매도",
+                f"전일 종가까지 {cls.EXIT_CONFIRM_DAYS}거래일 연속 구름 하단 아래로 마감하면 오늘 장 시작 뒤 첫 배치에서 전량 매도 "
+                "(하루만 이탈했다 복귀하는 경우는 팔지 않는다 — 대신 청산이 하루 늦고 갭하락 때 손실이 1R 을 넘을 수 있다)",
                 "부분익절·고정 손절선·트레일링 없음 — 구름 이탈이 유일한 청산",
             ],
             "매도후": "쿨다운 없음 — 청산 뒤 진입 조건이 다시 맞으면 바로 다시 매수 대기",
@@ -125,11 +126,11 @@ class IchimokuStrategy(TradingStrategy, BaseIchimokuStrategy):
         frgn_ntby_qty: int, acml_vol: int, cached_indicators: Dict, signal: int = 1, peak_price: float = 0,
         mrkt_code: str = "", final_batch: bool = False,
     ) -> Dict:
-        """청산 신호 — 전일 종가가 구름 하단 아래로 마감했을 때 (종가 확인·마지막 배치 개념 없음)"""
+        """청산 신호 — 전일 종가까지 EXIT_CONFIRM_DAYS 거래일 연속 구름 하단 아래로 마감했을 때 (ichi_exit 가 이미 연속 판정). 마지막 배치 개념 없음"""
         if cached_indicators and cached_indicators.get("ichi_exit"):
             return {"action": "SELL", "reasons": [
                 "구름 하단 이탈",
-                f"전일 종가 {float(cached_indicators['close']):,.2f} < 구름 하단 {float(cached_indicators['ichi_bot']):,.2f}",
+                f"{cls.EXIT_CONFIRM_DAYS}거래일 연속 구름 하단 아래 마감 (전일 종가 {float(cached_indicators['close']):,.2f} < 구름 하단 {float(cached_indicators['ichi_bot']):,.2f})",
             ]}
         return {"action": "HOLD", "reasons": []}
 
